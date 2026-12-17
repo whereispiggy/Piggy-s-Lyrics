@@ -1,589 +1,76 @@
 # PiggyLyrics
 
-A Windows desktop lyrics overlay that syncs with your Spotify playback,
-with animated lyric effects, audio-reactive visuals, a now-playing card,
-and an optional Wallpaper Engine wallpaper.
-
-> **Project status:** Some features have automated tests, but the full
-> Electron + Spotify + LRCLIB + Wallpaper Engine workflow has not yet
-> been verified end-to-end on a clean machine. After cloning, install
-> dependencies and build locally. If something fails on first launch,
-> check the troubleshooting section and report the exact error.
-
-------------------------------------------------------------------------
-
-## Contents
-
--   [Features](#features)
--   [Requirements](#requirements)
--   [Installation](#installation)
--   [Connect Spotify](#connect-spotify)
--   [Using PiggyLyrics](#using-piggylLyrics)
--   [Lyrics and timing](#lyrics-and-timing)
--   [Wallpaper Engine setup](#wallpaper-engine-setup)
--   [Development commands](#development-commands)
--   [Project structure](#project-structure)
--   [Troubleshooting](#troubleshooting)
--   [Privacy and security](#privacy-and-security)
--   [Current limitations](#current-limitations)
-
-## Features
-
-### Spotify and lyrics
-
--   Sign in to Spotify using OAuth PKCE. No Spotify client secret is
-    required.
--   Display the current track and control playback (pause, resume, seek,
-    and track changes).
--   Automatically look up synced lyrics through
-    [LRCLIB](https://lrclib.net), or import/paste your own `.lrc`
-    lyrics.
--   Save lyrics locally by Spotify track ID so lyrics do not carry over
-    to another song.
--   Adjust lyric timing with the sync-offset setting.
+Synced lyrics overlay (Minecraft-style glow text + now-playing card) for Windows, driven by your Spotify playback, plus a Wallpaper Engine web wallpaper that mirrors it.
 
-### Desktop overlay
+**Status: partly tested (see Tests); the Electron app, Spotify and LRCLIB have not been run end-to-end from the authoring sandbox. `dist/` is stale: run `npm run build` after pulling these changes.** It was authored in a sandbox without network access, so `npm install`, the build, the installer and every integration still need to be verified on your machine. Expect to fix a few errors on first run.
 
--   Transparent, click-through, always-on-top lyrics overlay on the
-    primary monitor.
--   Lyric looks include Minecraft, Space, Minimal, Custom, and Dual
-    Persona.
--   Effects include typewriter, scatter, letter storm, blur, wave,
-    glitch, bounce, and random.
--   Optional now-playing card with Glass, Vinyl, Pill, Background, and
-    Bar styles.
--   Optional intro words that appear before the song's lyrics begin.
+## What is and isn't implemented
+- Spotify sign-in (OAuth PKCE, no client secret), now-playing, pause/resume/seek/track change (polled every ~2 s, progress interpolated between polls).
+- Lyrics (see below): automatic synced-lyrics lookup via LRCLIB, plus .lrc import / paste, all saved locally. Spotify has no documented lyrics API and none is used.
+- Overlay: transparent, click-through, always-on-top window on the **primary** monitor. Lyric modes: Minecraft, Space, Minimal, Custom and Dual Persona. Can also draw a reactive scene and the now-playing card (see below).
+- Wallpaper Engine wallpaper in `wallpaper/PiggyLyrics`, connecting to `ws://127.0.0.1:8765` with a token; auto-reconnects, scales with viewport (1080p–4K), FPS cap.
+- Tray, start with Windows, low-resource mode, settings persisted, simple CPU/memory readout.
+- **Lyric effects:** typewriter, scatter (words fly all over the screen), letter storm, blur, wave, glitch, bounce, random. Pick in the dashboard.
+- **Beat & drop effects (wallpaper only):** the wallpaper listens to Wallpaper Engine's audio feed and pulses on every beat; on a drop (a big hit after a breakdown) it adds a flash, shockwave ring, screen shake and particle burst. Wallpaper properties: *Beat & drop effects* on/off and *Beat sensitivity*. To try it without Wallpaper Engine, open `index.html?token=…&demo=1` in a browser.
+- **Beat light show in the desktop overlay:** one hidden window listens to the sound your PC is playing (Windows system-audio loopback, no microphone, nothing recorded) and runs the same beat/drop detector as the wallpaper. Every beat flashes the whole screen like a stage light (new colour each beat); drops go white-hot with a second punch. In the dashboard: switch the light show on/off, flash on/off, rainbow vs. your colour, brightness, beat sensitivity, **Test beat / Test drop** buttons, and a live audio meter. Also in the tray menu. Visual pulses are limited to about 3 per second; turn **Flash** off if flashing bothers you.
+- **Now-playing card on/off:** dashboard switch or tray menu (also applies to the wallpaper).
+- **Not implemented:** Tailwind, per-monitor overlays, bundled pixel font, user-supplied background images.
 
-### Audio-reactive visuals
+## What's new in this version
+**Reactive scenes** (`src/scenes.ts`): six audio-reactive canvas backgrounds: *Aurora, Spectrum, Scatter* (sparks that burst apart on beats), *Pulse rings, Warp, Blocks* (Minecraft-style columns + falling pixels). Pick one in the dashboard (**Reactive scene**), and choose where it shows: the Wallpaper Engine wallpaper (always on a dark base) and/or the desktop overlay (see-through glow; the *Background darkness* slider dims the desktop behind it). The wallpaper feeds the scene from Wallpaper Engine's audio listener; the overlay gets the spectrum from the hidden audio window (64 bytes ≈30×/s, only relayed while a scene is selected). Scene colour is independent of the lyrics: *Match lyrics*, *Custom* (swatches + picker) or *Rainbow* (slow hue cycle), plus a separate backdrop colour (pick black for pure black). With no audio the scenes fall back to a calm "breathing" motion. The overlay scene is off by default (it covers your whole screen); the wallpaper scene is on. The overlay audio spectrum is also relayed when Dual Persona is selected and its audio-reactive option is enabled.
 
--   Reactive scenes include Aurora, Spectrum, Scatter, Pulse Rings,
-    Warp, and Blocks.
--   Beat and drop effects can trigger flashes, rings, shake, and
-    particles.
--   Desktop light show uses Windows system-audio loopback. It does not
-    use a microphone or record audio.
--   Configure colours, brightness, sensitivity, and visual effects in
-    the dashboard.
+**Now-playing card modes** (`src/card.ts`): *Glass*, *Vinyl* (spinning record), *Pill*, *Background* (giant outlined ghost lettering and a soft cover glow that dissolves into the scene, so it looks like part of the wallpaper), and *Bar* (strip along the top/bottom edge). Any corner, size 50–250 %, opacity. Scattered lyric words steer clear of the card's corner.
 
-### Dual Persona
+**Intro words**: type your own text (up to 3 lines) and it appears with the current lyric effect *before the song's lyrics start*, then fades away the moment the first lyric line with words begins. Rules: shown while nothing is playing (optional), while lyrics are loading, and until the first line when synced lyrics exist; if a song has no synced lyrics it is shown for the first N seconds (default 10, 0 = never). Applies to both overlay and wallpaper; the Intro page's preview loops *your words → first lyric*.
 
--   Lyrics can flow to a pink or blue side, with a neutral centre lane
-    for unclear vocals.
--   Manually assign lines to a singer, use supported speaker tags in
-    `.lrc` files, or let the app estimate the singer from system audio.
--   Singer detection is an estimate. It can be wrong, and simultaneous
-    vocals are not reliably separated automatically.
+**Colours from album art** (optional): lyrics, scene, card and flashes take a vivid colour from each cover; falls back to your colour if the image can't be read.
 
-### Wallpaper Engine
+**Dual Persona**: an optional transparent artwork mode with the supplied pink-and-blue back-to-back silhouette artwork, outward lyric streams, connecting light trails and a lightweight audio-reactive particle field. Select it from **Lyrics look**; its dedicated dashboard page controls visibility, colors, artwork PNGs, placement, scale, motion, glow and transparency. Custom PNGs are kept in the local settings file (up to 2 MB and 2048 × 2048 pixels per image). Settings persist across restarts and can be reset independently.
 
--   Includes a web wallpaper in `wallpaper/PiggyLyrics`.
--   The wallpaper connects to the running desktop app over a local
-    WebSocket connection.
--   The desktop app must remain running (it can be minimized to the
-    system tray).
+**Dual Persona lyrics (rewritten).** `src/personaFx.ts` is a single 2D-canvas engine: every lyric line is rendered once into cached glow textures, so a frame is only a few `drawImage` calls (nothing is drawn while no lyric is on screen). Lines flow out of the girl's mouth to the LEFT (pink) or the boy's to the RIGHT (blue), fade in/out, leave glowing light trails and particles, and light up word by word. Several lines at once never overlap: each side has its own lane and lines in the same lane stack. Beats pulse the glow and burst particles. Unclear or duet lines go to a centre lane (neutral white, or a pink→blue gradient for duets). Word timing uses real word timestamps when the `.lrc` has them (enhanced LRC `<mm:ss.xx>`); LRCLIB only has line timestamps, so otherwise each line's words are spread over the line by syllable count, which is an estimate.
 
-------------------------------------------------------------------------
+**Who sings which line** (`electron/voices.cjs`, `src/voice.ts`). Spotify does not provide vocalist gender and LRCLIB lines do not say who sings them, so this is decided per line from, in order of trust:
+1. **Your manual choice** (Dual Persona page → *Singers in this song*: G / B / 2 / ↺ per line, quick buttons for the current line, *Swap detected girl / boy*, *Forget detected voices*). Saved per song.
+2. **Speaker tags in the `.lrc`**: `[F]`, `[M]`, `[D]`, `{F}`, `(M)`, `F:`, `Female:`, `Both:`… (the old parser silently stripped these tags, so tag routing never worked).
+3. **Audio analysis** of the system-audio loopback (no microphone, nothing recorded or uploaded): fundamental frequency plus the harmonic spectral envelope (formant-like brightness and tilt) of the audio inside each lyric line's time window. Per song the lines are clustered into one or two voices, and a voice is named girl/boy only if tagged/manual lines vote for it, or if pitch AND timbre both agree strongly. Pitch alone is never used, and singers are never alternated by lyric order. Verdicts are cached per song, so a replay is instant.
+4. **Otherwise neutral, in the centre.** Lines wait about one second for a verdict, then show neutrally.
+A side is fixed when a line appears and does not jump while it is on screen. Tagged and manual lines also teach the audio model which voice is which for the rest of the song.
 
-## Requirements
+**Limits you should know about** (measured with synthetic singers, see tests; not yet verified on real recordings): the audio path only decides one singer at a time. It cannot reliably hear a male and a female singing *simultaneously* in a full mix, so simultaneous singing is supported through tags (`[D]`, or two same-timestamp lines tagged `[F]`/`[M]`), the *Duet* button, or *All duet*. Two singers of the same gender are not split. The first lines of a song stay neutral until enough has been heard. In synthetic tests about 1 % of lines went to the wrong side and 20–60 % stayed neutral depending on the scenario, so expect more neutral lines than wrong ones; use *Swap* or per-line buttons when a real song is off. Spotify's own audio-analysis endpoints are not used (restricted for new apps and they have no gender data anyway).
 
-Before installing, make sure you have:
+**New dashboard**: sidebar pages (Home, Lyrics look, Dual Persona, Reactive scene, Now-playing card, Intro words, Beats & flashes, Lyrics & timing, Connect, Advanced), a live preview that renders a true 1920×1080 stage (or a demo song when nothing is playing), one-click **Looks** (Minecraft Classic, Neon Club, Deep Space, Aurora Chill, Scatter Party, Pulse, Clean & Quiet), real switches/segmented controls, double-click a slider label to reset it, a getting-started checklist, and a Wallpaper Engine connected indicator.
 
--   Windows 10 or Windows 11.
--   [Node.js 20 or newer](https://nodejs.org/) (npm is included with
-    Node.js).
--   A Spotify account.
--   A Spotify Developer application and its Client ID.
--   [Wallpaper Engine](https://www.wallpaperengine.io/) only if you want
-    to use the included wallpaper.
+**Architecture note:** `src/fx.ts`, `core.ts`, `scenes.ts` and `card.ts` are import-free and are inlined into `wallpaper/PiggyLyrics/index.html` by `npm run sync` (runs as part of `npm run build`), so the overlay, the dashboard preview and the wallpaper share one implementation. Preview the wallpaper without anything running: open `wallpaper/PiggyLyrics/index.html?demo=1` in a browser; extra query parameters override settings, e.g. `&scene=rings&cardMode=vinyl&cardPos=br&introOn=1&introText=Hello&color=%236ef0c4`. Wallpaper Engine gets one extra property, *Reactive scene*, as a local kill-switch.
 
-You may also want a Minecraft-style font installed for the Minecraft
-lyric look. The app falls back to a monospace font if one is not
-available.
+## Lyrics system
+Resolution order for the playing song: (1) your saved/imported `.lrc` → (2) earlier LRCLIB result cached on disk → (3) LRCLIB lookup (https://lrclib.net, free public API; only if "Look up synced lyrics automatically" is on). When on, title, artist, album and duration are sent to lrclib.net. A result is accepted only if title, artist and duration (±4 s) all match the playing track; otherwise it is "not found". Lyrics are stored per Spotify track id, so lyrics from one song cannot show during another.
+The dashboard Status panel shows Spotify / Song / Lyrics / Source / Sync state and a live Activity log. Use **Import .lrc…** or **Paste lyrics…** when lookup fails (saved to `%APPDATA%/piggylyrics/lyrics/Artist - Title.lrc`), **Search again** to bypass the cache, and the **Sync offset** slider if lines run early/late.
 
-## Installation
+## Tests
+`npm test` runs 98 tests, including: singer analysis on synthetic voices (pitch tracking, solo, duet, instrumental, tags/manual teaching the model), the singer store and IPC, and the Dual Persona engine against a fake canvas (lanes, flow, no overlap, neutral fallback, idle cost). Earlier tests, 52 of them: a beat-detector test on synthetic music (kicks, breakdown, drop); lyrics matching/parsing/cache/race protection; the real `main.cjs` poll→lookup→state pipeline with Electron, Spotify and LRCLIB mocked (including validation of every new setting); the intro-words rules and timing helpers; every reactive scene drawn against a fake canvas (events, resize, low-res, silence, extreme input); and checks that the generated wallpaper page is up to date, parses, and uses no syntax newer than ES2018. Live Spotify/LRCLIB were not reachable from the authoring sandbox, so those two live connections are untested.
 
-### 1. Download the project
+## Setup
+1. Install Node 20+.
+2. Create an app at https://developer.spotify.com/dashboard. Add redirect URI `http://127.0.0.1:8888/callback`. Add yourself under User Management (Development Mode requires the app owner to have Premium).
+3. `npm install`, then `npm run dev` (or `npm start`).
+4. Paste the Client ID in the app → Connect. (Optional: copy `.env.example` to `.env`.)
+5. `npm run dist` builds an NSIS installer in `release/` (per-user, no admin rights).
 
-Clone the repository:
+## Wallpaper Engine
+Copy `wallpaper/PiggyLyrics` into `.../wallpaper_engine/projects/myprojects/`, select it, paste the auth token from the dashboard into its properties. The desktop app must be running (it can live in the tray) since it holds the Spotify connection.
 
-``` powershell
-git clone YOUR_REPOSITORY_URL
-cd PiggyLyrics
-```
-
-Or download the repository as a ZIP from GitHub, extract it, and open
-the project folder in PowerShell or a terminal.
-
-Replace `YOUR_REPOSITORY_URL` with the actual GitHub repository URL.
-
-### 2. Install Node.js
-
-Install Node.js 20 or newer from [nodejs.org](https://nodejs.org/).
-Close and reopen your terminal after installing.
-
-Check that Node.js and npm are available:
-
-``` powershell
-node --version
-npm --version
-```
-
-### 3. Install project dependencies
-
-From the folder containing `package.json`, run:
-
-``` powershell
-npm install
-```
-
-Wait for the installation to finish. If npm reports an error, keep the
-full error output for troubleshooting.
-
-### 4. Create a Spotify Developer app
-
-1.  Open the [Spotify Developer
-    Dashboard](https://developer.spotify.com/dashboard).
-
-2.  Create an application.
-
-3.  Open the app's settings.
-
-4.  Add this exact Redirect URI:
-
-    `http://127.0.0.1:8888/callback`
-
-5.  Save your changes.
-
-6.  Copy the app's **Client ID**.
-
-7.  If your Spotify app is in Development Mode, add the Spotify account
-    you will use under the app's User Management settings. Spotify may
-    require the app owner to have Premium for Development Mode access.
-
-Do not put a Spotify client secret in the app. PiggyLyrics uses OAuth
-PKCE and does not need one.
-
-### 5. Start PiggyLyrics
-
-For development mode:
-
-``` powershell
-npm run dev
-```
-
-You can also try:
-
-``` powershell
-npm start
-```
-
-When the app opens, go to **Connect**, enter your Spotify Client ID, and
-complete the Spotify sign-in flow.
-
-If the project does not start, see [Troubleshooting](#troubleshooting).
-
-### 6. Optional environment file
-
-The repository may include `.env.example`. If you need the optional
-environment configuration:
-
-``` powershell
-Copy-Item .env.example .env
-```
-
-Only add values that the project actually documents as environment
-variables. The Spotify Client ID can be entered in the app's Connect
-page.
-
-------------------------------------------------------------------------
-
-## Connect Spotify
-
-1.  Launch PiggyLyrics.
-2.  Open the **Connect** page in the dashboard.
-3.  Paste your Spotify **Client ID**.
-4.  Select the Spotify sign-in/connect option.
-5.  Sign in to the Spotify account you added to your Developer app.
-6.  Return to PiggyLyrics and start playing music on Spotify.
-
-The dashboard should show connection and playback information. Spotify
-playback controls and the lyrics overlay depend on the app being
-connected successfully.
-
-## Using PiggyLyrics
-
-The dashboard is divided into pages. Names may vary slightly as the
-project changes.
-
-  -----------------------------------------------------------------------
-  Dashboard page                      What it does
-  ----------------------------------- -----------------------------------
-  **Home**                            Getting-started checklist, status,
-                                      activity log, and live preview.
-
-  **Lyrics look**                     Choose the lyric style and visual
-                                      effect.
-
-  **Dual Persona**                    Configure the two-sided lyric
-                                      artwork and singer assignments.
-
-  **Reactive scene**                  Choose an audio-reactive
-                                      background, colours, and where it
-                                      appears.
-
-  **Now-playing card**                Enable and customize the
-                                      current-song card.
-
-  **Intro words**                     Set up text that appears before the
-                                      first lyric line.
-
-  **Beats & flashes**                 Configure beat detection, light
-                                      flashes, sensitivity, and test
-                                      effects.
-
-  **Lyrics & timing**                 Import lyrics, search again, and
-                                      adjust synchronization.
-
-  **Connect**                         Configure and connect your Spotify
-                                      account.
-
-  **Advanced**                        Additional settings and performance
-                                      options.
-  -----------------------------------------------------------------------
-
-### Choose a lyric style
-
-1.  Open **Lyrics look**.
-2.  Select a look, such as Minecraft, Space, Minimal, Custom, or Dual
-    Persona.
-3.  Choose an effect and adjust its settings.
-4.  Use the live preview to check the result.
-5.  Enable the desktop overlay when you are ready.
-
-The overlay is click-through and appears on the primary monitor.
-Reactive scenes on the desktop overlay are off by default because they
-cover the screen.
-
-### Use a preset look
-
-The dashboard includes one-click looks such as Minecraft Classic, Neon
-Club, Deep Space, Aurora Chill, Scatter Party, Pulse, and Clean & Quiet.
-Selecting a preset is a quick way to apply a coordinated visual setup.
-
-### Configure the now-playing card
-
-1.  Open **Now-playing card**.
-2.  Turn the card on.
-3.  Pick a style: Glass, Vinyl, Pill, Background, or Bar.
-4.  Adjust its corner/position, size, and opacity.
-
-The card setting also applies to the Wallpaper Engine wallpaper.
-
-### Add intro words
-
-1.  Open **Intro words**.
-2.  Enter up to three lines of text.
-3.  Choose when the intro should appear.
-4.  Preview the transition from your intro text to the first lyric.
-
-If a track has no synced lyrics, the intro can be shown for a configured
-number of seconds. Set the duration to `0` to disable that fallback.
-
-### Enable the desktop beat light show
-
-1.  Open **Beats & flashes**.
-2.  Enable the light show.
-3.  Choose whether flashes are enabled.
-4.  Select rainbow colours or a custom colour.
-5.  Adjust brightness and beat sensitivity.
-6.  Use **Test beat** or **Test drop** to preview the effects.
-
-The app listens to Windows system audio through loopback, not through
-your microphone. Visual pulses are limited to about three per second.
-Turn Flash off if flashing effects bother you.
-
-------------------------------------------------------------------------
-
-## Lyrics and timing
-
-PiggyLyrics checks for lyrics in this order:
-
-1.  Lyrics you previously imported or saved for the track.
-2.  A previously cached LRCLIB result.
-3.  A new LRCLIB lookup, if automatic lookup is enabled.
-
-Spotify does not provide the lyrics API used by this project. Automatic
-synced-lyrics lookup uses LRCLIB instead.
-
-When automatic lookup is enabled, the track title, artist, album, and
-duration are sent to LRCLIB. The result is checked against the playing
-track before it is accepted.
-
-### Import an `.lrc` file
-
-1.  Open **Lyrics & timing**.
-2.  Choose **Import .lrc...**.
-3.  Select the `.lrc` file for the current song.
-
-The file is saved locally. The expected filename format is:
-
-``` text
-Artist - Title.lrc
-```
-
-### Paste lyrics
-
-1.  Open **Lyrics & timing**.
-2.  Choose **Paste lyrics...**.
-3.  Paste timestamped LRC content.
-4.  Save it for the current track.
-
-A basic LRC line looks like this:
-
-``` text
-[00:12.50]Example lyric line
-[00:16.20]Another lyric line
-```
-
-Enhanced LRC files can include word-level timestamps. Those timestamps
-improve word-by-word timing in Dual Persona. If only line timestamps are
-available, word timing is estimated.
-
-### Fix lyrics that are early or late
-
-Open **Lyrics & timing** and adjust **Sync offset**. If the lyrics
-appear too early, move the offset later; if they appear too late, move
-it earlier.
-
-Use **Search again** to bypass the cached lookup and request lyrics
-again.
-
-------------------------------------------------------------------------
-
-## Wallpaper Engine setup
-
-The included wallpaper is located here:
-
-``` text
-wallpaper/PiggyLyrics
-```
-
-### Install the wallpaper
-
-1.  Make sure PiggyLyrics is installed and connected to Spotify.
-
-2.  Open your Wallpaper Engine projects folder. It is commonly located
-    at:
-
-    ``` text
-    ...\Steam\steamapps\common\wallpaper_engine\projects\myprojects\
-    ```
-
-3.  Copy the complete `PiggyLyrics` folder into `myprojects`.
-
-4.  Open Wallpaper Engine.
-
-5.  Find and select the PiggyLyrics wallpaper.
-
-6.  Open the wallpaper's properties.
-
-7.  Copy the authentication token from the PiggyLyrics dashboard into
-    the wallpaper's token property.
-
-8.  Keep the PiggyLyrics desktop app running. It can remain minimized in
-    the system tray.
-
-The wallpaper connects to:
-
-``` text
-ws://127.0.0.1:8765
-```
-
-If it keeps reconnecting, check that PiggyLyrics is running, the token
-matches, and port `8765` is not being used by another application.
-
-### Preview without Wallpaper Engine
-
-You can preview the wallpaper in a browser:
-
-``` text
-wallpaper/PiggyLyrics/index.html?demo=1
-```
-
-The app's build process also synchronizes shared visual code into the
-wallpaper page.
-
-------------------------------------------------------------------------
-
-## Development commands
-
-Run these commands from the project root:
-
-  Command           Purpose
-  ----------------- --------------------------------------------------
-  `npm install`     Install dependencies.
-  `npm run dev`     Launch the development app.
-  `npm start`       Start the app using the start script.
-  `npm test`        Run the automated test suite.
-  `npm run sync`    Synchronize shared code into the wallpaper page.
-  `npm run build`   Build the app and synchronize the wallpaper.
-  `npm run dist`    Build a Windows installer.
-
-The project currently documents 98 automated tests. They cover areas
-such as lyrics parsing and matching, beat detection, reactive scenes,
-singer-analysis logic, and the Dual Persona rendering engine. Passing
-tests do not replace testing the real Spotify, LRCLIB, Electron, and
-Wallpaper Engine integrations.
-
-### Build a Windows installer
-
-After installing dependencies, run:
-
-``` powershell
-npm run dist
-```
-
-The project is configured to create an NSIS installer in the `release/`
-folder. The installer is intended for per-user installation and should
-not require administrator rights.
-
-If you have changed the source code, rebuild before distributing the
-installer. Do not rely on an old `dist/` folder.
-
-------------------------------------------------------------------------
-
-## Project structure
-
-A few important locations:
-
-``` text
-PiggyLyrics/
-├── electron/                 # Electron main-process code and helpers
-├── src/                      # Dashboard and shared application source
-├── wallpaper/
-│   └── PiggyLyrics/           # Wallpaper Engine web wallpaper
-├── .env.example               # Optional environment-variable template
-├── package.json               # Scripts and dependencies
-└── README.md
-```
-
-Some key source files mentioned by the project:
-
--   `src/fx.ts` --- lyric visual effects.
--   `src/core.ts` --- shared lyric/rendering logic.
--   `src/scenes.ts` --- reactive canvas scenes.
--   `src/card.ts` --- now-playing card styles.
--   `src/personaFx.ts` --- Dual Persona lyric rendering.
--   `src/voice.ts` and `electron/voices.cjs` --- singer-analysis logic.
-
-------------------------------------------------------------------------
+## Fonts
+For the Minecraft look, install a Minecraft-style font you are licensed to use (family name "Minecraft", "Press Start 2P" or "Silkscreen"); otherwise a monospace fallback is used.
 
 ## Troubleshooting
+- *Sign-in fails / INVALID_CLIENT*: redirect URI must match exactly; port 8888 must be free.
+- *Status "error: Spotify API 403"*: your account isn't added to the app's users.
+- *Wallpaper says reconnecting*: app not running, wrong token, or port 8765 in use.
+- *No lyrics*: file name must match `Artist - Title.lrc` exactly (illegal filename characters become `_`).
+- *Audio: error "Could not start audio source"*: Chromium cannot open some USB/Bluetooth output drivers. The app then automatically switches to a native Windows helper (PowerShell + WASAPI, see electron/Loopback.cs); the Audio line should change to "Listening to system audio (native)". If that also fails, the line shows why. Check the default output device in Windows Sound settings.
+- *Nothing shows in overlay*: toggle "Show lyrics overlay", or use the tray menu.
 
-  -----------------------------------------------------------------------
-  Problem                             Things to check
-  ----------------------------------- -----------------------------------
-  Spotify sign-in fails or shows      Make sure the Redirect URI is
-  `INVALID_CLIENT`                    exactly
-                                      `http://127.0.0.1:8888/callback`,
-                                      the Client ID is correct, and port
-                                      `8888` is available.
-
-  Spotify API returns `403`           Check that the Spotify account is
-                                      listed in your Developer app's User
-                                      Management settings and that your
-                                      app is allowed to use Development
-                                      Mode.
-
-  Wallpaper Engine keeps reconnecting Make sure PiggyLyrics is running,
-                                      the wallpaper token matches the
-                                      dashboard token, and port `8765` is
-                                      available.
-
-  No lyrics appear                    Confirm the correct Spotify track
-                                      is playing, check the dashboard's
-                                      Lyrics and Source status, enable
-                                      automatic lookup, or import/paste
-                                      an `.lrc` file.
-
-  Imported lyrics are not found       Check the expected
-                                      `Artist - Title.lrc` filename.
-                                      Characters Windows does not allow
-                                      in filenames are replaced with
-                                      underscores.
-
-  Lyrics are out of sync              Adjust **Sync offset** on the
-                                      Lyrics & timing page.
-
-  Overlay is not visible              Check that **Show lyrics overlay**
-                                      is enabled in the dashboard or
-                                      system-tray menu.
-
-  Audio source fails to start         Check the default Windows output
-                                      device in Sound settings. Some
-                                      USB/Bluetooth drivers may not work
-                                      with Chromium's audio source. The
-                                      app may fall back to its native
-                                      Windows audio helper; check the
-                                      dashboard's Audio status for the
-                                      result.
-
-  App does not start after installing Confirm you are using Node.js 20+,
-  dependencies                        run `npm install` again, and
-                                      capture the complete terminal
-                                      error.
-  -----------------------------------------------------------------------
-
-If you report a bug, include your Windows version, Node.js version, the
-command you ran, and the full error message. Never include access tokens
-or private credentials in a bug report.
-
-------------------------------------------------------------------------
-
-## Privacy and security
-
-The project is designed to keep its local services on your computer:
-
--   Spotify authentication uses OAuth PKCE; a Spotify client secret is
-    not required.
--   Tokens are stored using Electron `safeStorage` (Windows DPAPI).
--   The OAuth callback listener and wallpaper WebSocket bind to
-    `127.0.0.1`.
--   The wallpaper WebSocket requires a random authentication token.
--   The renderer uses sandboxing and context isolation.
--   System-audio analysis uses loopback audio, not a microphone. The
-    project describes this audio as locally analyzed, not recorded or
-    uploaded.
--   When automatic lyric lookup is enabled, track metadata is sent to
-    LRCLIB to find matching lyrics.
-
-Do not share your Spotify tokens, wallpaper authentication token, or
-local settings files publicly.
-
-------------------------------------------------------------------------
-
-## Current limitations
-
--   The desktop overlay currently targets the primary monitor;
-    per-monitor overlays are not implemented.
--   The project does not include a bundled pixel font or user-supplied
-    background-image feature.
--   Spotify does not provide the lyric or vocalist-gender data used by
-    this project.
--   Automatic singer detection is an estimate. It cannot reliably
-    separate two singers singing at the same time in a full mix. Use
-    manual singer assignments or LRC speaker tags for duet sections.
--   Some real-world integrations have not yet been verified end-to-end.
-    The first local install/build may expose issues that need fixing.
-
-------------------------------------------------------------------------
-
-## Credits and links
-
--   [Spotify Developer
-    Dashboard](https://developer.spotify.com/dashboard)
--   [LRCLIB](https://lrclib.net)
--   [Node.js](https://nodejs.org/)
--   [Wallpaper Engine](https://www.wallpaperengine.io/)
-
-**PiggyLyrics** --- made by Piggy.
+## Security
+Tokens encrypted with Electron safeStorage (DPAPI); WebSocket and OAuth listeners bind to 127.0.0.1 only; WS needs a random token and has a 1 KB message cap; renderer is sandboxed with context isolation; settings are validated in the main process.
+#   P i g g y - s - L y r i c s  
+ 
